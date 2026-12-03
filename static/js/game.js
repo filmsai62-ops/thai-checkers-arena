@@ -1,6 +1,10 @@
 
 "use strict";
 
+/* =========================================
+   THAI CHECKERS ARENA - ADVANCED AI
+========================================= */
+
 const boardElement = document.getElementById("board");
 const messageElement = document.getElementById("gameMessage");
 const turnElement = document.getElementById("turnIndicator");
@@ -13,6 +17,7 @@ const difficultySelect = document.getElementById("difficulty");
 const SIZE = 8;
 const HUMAN = 1;
 const AI = -1;
+
 const INF = 1e9;
 const MATE = 1e7;
 const AI_STEP_DELAY = 650;
@@ -26,29 +31,35 @@ let board = [];
 let turn = HUMAN;
 let selected = null;
 let legalMoves = [];
+
 let gameOver = false;
 let thinking = false;
 let captures = 0;
+
 let aiAnimationId = 0;
+let gameId = 0;
 
 let searchNodes = 0;
 let searchDeadline = 0;
 let searchTimedOut = false;
+
 let transpositionTable = new Map();
+let killerMoves = new Map();
+let historyTable = new Map();
 
 let audioContext = null;
 
-/* =================================
-   SOUND SYSTEM
-================================= */
+/* =========================================
+   SOUND
+========================================= */
 
 function initAudio() {
     if (!audioContext) {
-        const AudioContextClass =
+        const AudioClass =
             window.AudioContext || window.webkitAudioContext;
 
-        if (AudioContextClass) {
-            audioContext = new AudioContextClass();
+        if (AudioClass) {
+            audioContext = new AudioClass();
         }
     }
 
@@ -59,6 +70,7 @@ function initAudio() {
 
 function playTone(frequency, endFrequency, duration, type, volume) {
     initAudio();
+
     if (!audioContext) return;
 
     const oscillator = audioContext.createOscillator();
@@ -93,9 +105,9 @@ function playSound(type) {
     }
 }
 
-/* =================================
+/* =========================================
    BASIC FUNCTIONS
-================================= */
+========================================= */
 
 function inside(r, c) {
     return r >= 0 && r < SIZE && c >= 0 && c < SIZE;
@@ -135,12 +147,33 @@ function countPieces(state) {
     return { human, computer };
 }
 
-/* =================================
+function moveHasCapture(move) {
+    return Boolean(
+        move.captured ||
+        (move.moves && move.moves.length)
+    );
+}
+
+function moveCaptureCount(move) {
+    if (move.moves) return move.moves.length;
+    return move.captured ? 1 : 0;
+}
+
+function moveKey(move) {
+    const from = move.from.join(",");
+    const to = move.to.join(",");
+
+    return from + ">" + to;
+}
+
+/* =========================================
    BOARD
-================================= */
+========================================= */
 
 function createBoard() {
+    // ยกเลิกการเดินของ AI รอบเก่า
     aiAnimationId++;
+    gameId++;
 
     board = Array.from(
         { length: SIZE },
@@ -149,32 +182,39 @@ function createBoard() {
 
     for (let r = 0; r < 2; r++) {
         for (let c = 0; c < SIZE; c++) {
-            if ((r + c) % 2 === 1) board[r][c] = AI;
+            if ((r + c) % 2 === 1) {
+                board[r][c] = AI;
+            }
         }
     }
 
     for (let r = 6; r < 8; r++) {
         for (let c = 0; c < SIZE; c++) {
-            if ((r + c) % 2 === 1) board[r][c] = HUMAN;
+            if ((r + c) % 2 === 1) {
+                board[r][c] = HUMAN;
+            }
         }
     }
 
     turn = HUMAN;
     selected = null;
     legalMoves = [];
+
     gameOver = false;
     thinking = false;
     captures = 0;
 
     transpositionTable.clear();
+    killerMoves.clear();
+    historyTable.clear();
 
     updateMessage("เลือกหมากของคุณเพื่อเริ่มเล่น");
     render();
 }
 
-/* =================================
+/* =========================================
    MOVE GENERATION
-================================= */
+========================================= */
 
 function getManCaptures(state, r, c) {
     const piece = state[r][c];
@@ -183,13 +223,15 @@ function getManCaptures(state, r, c) {
     for (const [dr, dc] of directions(piece)) {
         const mr = r + dr;
         const mc = c + dc;
+
         const tr = r + dr * 2;
         const tc = c + dc * 2;
 
-        if (!inside(tr, tc)) continue;
+        if (!inside(tr, tc) || !inside(mr, mc)) {
+            continue;
+        }
 
         if (
-            inside(mr, mc) &&
             side(state[mr][mc]) === -side(piece) &&
             state[tr][tc] === 0
         ) {
@@ -217,8 +259,13 @@ function getKingCaptures(state, r, c) {
             const target = state[nr][nc];
 
             if (target !== 0) {
-                if (side(target) === side(piece)) break;
-                if (enemy) break;
+                if (side(target) === side(piece)) {
+                    break;
+                }
+
+                if (enemy) {
+                    break;
+                }
 
                 enemy = [nr, nc];
             } else if (enemy) {
@@ -239,6 +286,7 @@ function getKingCaptures(state, r, c) {
 
 function getCaptures(state, r, c) {
     const piece = state[r][c];
+
     if (!piece) return [];
 
     return king(piece)
@@ -248,6 +296,7 @@ function getCaptures(state, r, c) {
 
 function getSimpleMoves(state, r, c) {
     const piece = state[r][c];
+
     if (!piece) return [];
 
     const moves = [];
@@ -257,7 +306,10 @@ function getSimpleMoves(state, r, c) {
             let nr = r + dr;
             let nc = c + dc;
 
-            while (inside(nr, nc) && state[nr][nc] === 0) {
+            while (
+                inside(nr, nc) &&
+                state[nr][nc] === 0
+            ) {
                 moves.push({
                     from: [r, c],
                     to: [nr, nc],
@@ -273,7 +325,10 @@ function getSimpleMoves(state, r, c) {
             const nr = r + dr;
             const nc = c + dc;
 
-            if (inside(nr, nc) && state[nr][nc] === 0) {
+            if (
+                inside(nr, nc) &&
+                state[nr][nc] === 0
+            ) {
                 moves.push({
                     from: [r, c],
                     to: [nr, nc],
@@ -286,9 +341,9 @@ function getSimpleMoves(state, r, c) {
     return moves;
 }
 
-/* =================================
+/* =========================================
    APPLY MOVE
-================================= */
+========================================= */
 
 function applySingleMove(state, move) {
     const next = copyBoard(state);
@@ -305,19 +360,31 @@ function applySingleMove(state, move) {
         next[cr][cc] = 0;
     }
 
-    if (piece === HUMAN && tr === 0) piece = 2;
-    if (piece === AI && tr === 7) piece = -2;
+    // เลื่อนเป็นฮอสเมื่อถึงแถวสุดท้าย
+    if (piece === HUMAN && tr === 0) {
+        piece = 2;
+    }
+
+    if (piece === AI && tr === 7) {
+        piece = -2;
+    }
 
     next[tr][tc] = piece;
 
     return next;
 }
 
-function generateCaptureSequences(state, r, c, path = [], used = []) {
+function generateCaptureSequences(
+    state,
+    r,
+    c,
+    path = [],
+    used = []
+) {
     const available = getCaptures(state, r, c).filter(move => {
-        return !used.some(
-            p => p[0] === move.captured[0] &&
-                 p[1] === move.captured[1]
+        return !used.some(p =>
+            p[0] === move.captured[0] &&
+            p[1] === move.captured[1]
         );
     });
 
@@ -358,17 +425,24 @@ function getAllMoves(state, player) {
 
     for (let r = 0; r < SIZE; r++) {
         for (let c = 0; c < SIZE; c++) {
-            if (side(state[r][c]) !== player) continue;
+            if (side(state[r][c]) !== player) {
+                continue;
+            }
 
             capturesFound.push(
                 ...generateCaptureSequences(state, r, c)
             );
 
-            normalMoves.push(...getSimpleMoves(state, r, c));
+            normalMoves.push(
+                ...getSimpleMoves(state, r, c)
+            );
         }
     }
 
-    return capturesFound.length ? capturesFound : normalMoves;
+    // ถ้ามีจังหวะกิน ต้องกินก่อน
+    return capturesFound.length
+        ? capturesFound
+        : normalMoves;
 }
 
 function applyTurn(state, move) {
@@ -385,111 +459,373 @@ function applyTurn(state, move) {
     return applySingleMove(next, move);
 }
 
-/* =================================
-   AI EVALUATION
-================================= */
+/* =========================================
+   POSITION EVALUATION
+========================================= */
 
 function evaluate(state) {
     let score = 0;
-    const counts = countPieces(state);
 
-    score += (counts.computer - counts.human) * 125;
+    let aiMen = 0;
+    let humanMen = 0;
+    let aiKings = 0;
+    let humanKings = 0;
 
     for (let r = 0; r < SIZE; r++) {
         for (let c = 0; c < SIZE; c++) {
             const piece = state[r][c];
+
             if (!piece) continue;
 
             const isAI = side(piece) === AI;
             const isKing = king(piece);
 
-            let value = isKing ? 390 : 170;
+            let value = 0;
 
-            if (!isKing) {
-                value += (isAI ? r : 7 - r) * 12;
+            if (isKing) {
+                value = 390;
+
+                if (isAI) aiKings++;
+                else humanKings++;
+
+                // ฮอสที่อยู่กลางกระดานมีพื้นที่เดินมากกว่า
+                const centerDistance =
+                    Math.abs(3.5 - r) +
+                    Math.abs(3.5 - c);
+
+                value += Math.round(
+                    (7 - centerDistance) * 5
+                );
+
+            } else {
+                value = 175;
+
+                if (isAI) {
+                    aiMen++;
+                    value += r * 11;
+
+                    // หมากที่ใกล้เลื่อนเป็นฮอส
+                    if (r >= 5) value += 15;
+                    if (r === 6) value += 15;
+
+                } else {
+                    humanMen++;
+                    value += (7 - r) * 11;
+
+                    if (r <= 2) value += 15;
+                    if (r === 1) value += 15;
+                }
+
+                // หมากที่ควบคุมพื้นที่กลางกระดาน
+                if (
+                    r >= 2 && r <= 5 &&
+                    c >= 2 && c <= 5
+                ) {
+                    value += 12;
+                }
             }
 
-            if (r >= 2 && r <= 5 && c >= 2 && c <= 5) {
-                value += 14;
+            // แนวริมกระดานมีโอกาสถูกโจมตีจากบางทิศน้อยลง
+            if (c === 0 || c === 7) {
+                value += 5;
             }
-
-            if (c === 0 || c === 7) value += 8;
 
             score += isAI ? value : -value;
         }
     }
 
+    // โบนัสเมื่อมีจำนวนฮอสมากกว่า
+    score += (aiKings - humanKings) * 25;
+
+    // ช่วงท้ายเกมให้ความสำคัญกับฮอสมากขึ้น
+    const totalPieces =
+        aiMen + humanMen + aiKings + humanKings;
+
+    if (totalPieces <= 8) {
+        score += (aiKings - humanKings) * 45;
+    }
+
     return score;
 }
 
-function moveScore(state, move) {
+/* =========================================
+   MOVE ORDERING
+========================================= */
+
+function moveScore(state, move, ply, ttMoveKey) {
     let score = 0;
 
-    if (move.moves) score += move.moves.length * 1000;
-    else if (move.captured) score += 1000;
+    const key = moveKey(move);
 
-    const [r] = move.to;
-    const piece = state[move.from[0]][move.from[1]];
+    if (key === ttMoveKey) {
+        score += 10000000;
+    }
 
-    if (!king(piece) && piece === AI && r === 7) score += 700;
-    if (!king(piece) && piece === HUMAN && r === 0) score += 700;
+    const captured = moveCaptureCount(move);
+
+    if (captured) {
+        score += 1000000 + captured * 10000;
+
+        // กินฮอสมีค่ามากกว่ากินหมากธรรมดา
+        const capturedPieces = move.moves
+            ? move.moves.map(m => {
+                const [r, c] = m.captured;
+                return state[r][c];
+            })
+            : [state[move.captured[0]][move.captured[1]]];
+
+        for (const piece of capturedPieces) {
+            if (king(piece)) score += 5000;
+        }
+    }
+
+    const [tr, tc] = move.to;
+    const [fr, fc] = move.from;
+
+    const piece = state[fr][fc];
+
+    if (!king(piece)) {
+        if (piece === AI && tr === 7) {
+            score += 80000;
+        }
+
+        if (piece === HUMAN && tr === 0) {
+            score += 80000;
+        }
+    }
+
+    const killerList = killerMoves.get(ply) || [];
+
+    if (killerList.includes(key)) {
+        score += 50000;
+    }
+
+    score += historyTable.get(key) || 0;
+
+    // ชอบการเดินที่เข้าควบคุมพื้นที่กลาง
+    const center =
+        7 - Math.abs(3.5 - tr) -
+        Math.abs(3.5 - tc);
+
+    score += center * 10;
 
     return score;
 }
 
-function orderMoves(state, moves) {
+function orderMoves(state, moves, ply, ttMoveKey) {
     return moves
         .map(move => ({
             move,
-            score: moveScore(state, move)
+            score: moveScore(
+                state,
+                move,
+                ply,
+                ttMoveKey
+            )
         }))
         .sort((a, b) => b.score - a.score)
         .map(item => item.move);
 }
 
+/* =========================================
+   SEARCH HELPERS
+========================================= */
+
 function boardKey(state, player) {
     return player + "|" + state.flat().join(",");
 }
 
-/* =================================
-   SEARCH ENGINE
-================================= */
-
-function negamax(state, depth, alpha, beta, player, ply) {
+function checkSearchTime() {
     searchNodes++;
 
-    if ((searchNodes & 255) === 0 && Date.now() >= searchDeadline) {
+    if (
+        (searchNodes & 127) === 0 &&
+        performance.now() >= searchDeadline
+    ) {
         searchTimedOut = true;
-        return 0;
     }
 
-    const key = boardKey(state, player);
-    const originalAlpha = alpha;
-    const cached = transpositionTable.get(key);
+    return searchTimedOut;
+}
 
-    if (cached && cached.depth >= depth) {
-        if (cached.flag === "EXACT") return cached.score;
-        if (cached.flag === "LOWER") alpha = Math.max(alpha, cached.score);
-        if (cached.flag === "UPPER") beta = Math.min(beta, cached.score);
+function rememberKiller(move, ply) {
+    const key = moveKey(move);
+    const list = killerMoves.get(ply) || [];
 
-        if (alpha >= beta) return cached.score;
+    if (!list.includes(key)) {
+        list.unshift(key);
+    }
+
+    killerMoves.set(ply, list.slice(0, 2));
+}
+
+function rememberHistory(move, depth) {
+    const key = moveKey(move);
+
+    const oldValue = historyTable.get(key) || 0;
+
+    historyTable.set(
+        key,
+        Math.min(100000, oldValue + depth * depth)
+    );
+}
+
+function storeTT(key, depth, score, flag, bestMove) {
+    if (transpositionTable.size > 180000) {
+        transpositionTable.clear();
+    }
+
+    transpositionTable.set(key, {
+        depth,
+        score,
+        flag,
+        bestMove: bestMove ? moveKey(bestMove) : null
+    });
+}
+
+/* =========================================
+   QUIESCENCE SEARCH
+========================================= */
+
+// เมื่อค้นหาถึงความลึกที่กำหนด
+// ยังตรวจการกินต่อเนื่องก่อนประเมินกระดาน
+function quiescence(state, alpha, beta, player, ply, qDepth) {
+    if (checkSearchTime()) return 0;
+
+    const standPat =
+        player === AI
+            ? evaluate(state)
+            : -evaluate(state);
+
+    if (standPat >= beta) {
+        return beta;
+    }
+
+    if (standPat > alpha) {
+        alpha = standPat;
+    }
+
+    if (qDepth <= 0) {
+        return standPat;
     }
 
     const moves = getAllMoves(state, player);
 
-    if (!moves.length) return -MATE + ply;
-
-    if (depth <= 0) {
-        return player === AI
-            ? evaluate(state)
-            : -evaluate(state);
+    // ไม่มีจังหวะกินแล้ว
+    if (!moves.length || !moveHasCapture(moves[0])) {
+        return standPat;
     }
 
-    let best = -INF;
+    const ordered = orderMoves(
+        state,
+        moves,
+        ply,
+        null
+    );
 
-    for (const move of orderMoves(state, moves)) {
+    for (const move of ordered) {
+        const next = applyTurn(state, move);
+
+        const score = -quiescence(
+            next,
+            -beta,
+            -alpha,
+            -player,
+            ply + 1,
+            qDepth - 1
+        );
+
+        if (searchTimedOut) return 0;
+
+        if (score >= beta) {
+            return beta;
+        }
+
+        if (score > alpha) {
+            alpha = score;
+        }
+    }
+
+    return alpha;
+}
+
+/* =========================================
+   NEGAMAX + ALPHA BETA
+========================================= */
+
+function negamax(
+    state,
+    depth,
+    alpha,
+    beta,
+    player,
+    ply
+) {
+    if (checkSearchTime()) return 0;
+
+    const key = boardKey(state, player);
+
+    const originalAlpha = alpha;
+    const originalBeta = beta;
+
+    const cached = transpositionTable.get(key);
+
+    let ttMoveKey = null;
+
+    if (cached) {
+        ttMoveKey = cached.bestMove;
+
+        if (cached.depth >= depth) {
+            if (cached.flag === "EXACT") {
+                return cached.score;
+            }
+
+            if (cached.flag === "LOWER") {
+                alpha = Math.max(alpha, cached.score);
+            }
+
+            if (cached.flag === "UPPER") {
+                beta = Math.min(beta, cached.score);
+            }
+
+            if (alpha >= beta) {
+                return cached.score;
+            }
+        }
+    }
+
+    const moves = getAllMoves(state, player);
+
+    if (!moves.length) {
+        return -MATE + ply;
+    }
+
+    if (depth <= 0) {
+        return quiescence(
+            state,
+            alpha,
+            beta,
+            player,
+            ply,
+            8
+        );
+    }
+
+    const ordered = orderMoves(
+        state,
+        moves,
+        ply,
+        ttMoveKey
+    );
+
+    let bestScore = -INF;
+    let bestMove = null;
+
+    for (const move of ordered) {
+        const next = applyTurn(state, move);
+
         const score = -negamax(
-            applyTurn(state, move),
+            next,
             depth - 1,
             -beta,
             -alpha,
@@ -499,50 +835,83 @@ function negamax(state, depth, alpha, beta, player, ply) {
 
         if (searchTimedOut) return 0;
 
-        best = Math.max(best, score);
-        alpha = Math.max(alpha, score);
+        if (score > bestScore) {
+            bestScore = score;
+            bestMove = move;
+        }
 
-        if (alpha >= beta) break;
+        if (score > alpha) {
+            alpha = score;
+        }
+
+        if (alpha >= beta) {
+            if (!moveHasCapture(move)) {
+                rememberKiller(move, ply);
+                rememberHistory(move, depth);
+            }
+
+            break;
+        }
     }
 
     let flag = "EXACT";
 
-    if (best <= originalAlpha) flag = "UPPER";
-    else if (best >= beta) flag = "LOWER";
-
-    if (transpositionTable.size > 150000) {
-        transpositionTable.clear();
+    if (bestScore <= originalAlpha) {
+        flag = "UPPER";
+    } else if (bestScore >= originalBeta) {
+        flag = "LOWER";
     }
 
-    transpositionTable.set(key, {
+    storeTT(
+        key,
         depth,
-        score: best,
-        flag
-    });
+        bestScore,
+        flag,
+        bestMove
+    );
 
-    return best;
+    return bestScore;
 }
 
+/* =========================================
+   ROOT SEARCH
+========================================= */
+
 function findBestMove(state, maxDepth, timeLimit) {
-    const moves = orderMoves(state, getAllMoves(state, AI));
+    const rootMoves = getAllMoves(state, AI);
 
-    if (!moves.length) return null;
+    if (!rootMoves.length) {
+        return null;
+    }
 
-    let bestMove = moves[0];
+    let bestMove = rootMoves[0];
     let bestScore = -INF;
+    let completedDepth = 0;
 
     searchNodes = 0;
-    searchDeadline = Date.now() + timeLimit;
+    searchDeadline = performance.now() + timeLimit;
     searchTimedOut = false;
+
+    killerMoves.clear();
+    historyTable.clear();
 
     for (let depth = 1; depth <= maxDepth; depth++) {
         let currentBest = bestMove;
         let currentScore = -INF;
         let completed = true;
 
-        for (const move of moves) {
+        const ordered = orderMoves(
+            state,
+            rootMoves,
+            0,
+            null
+        );
+
+        for (const move of ordered) {
+            const next = applyTurn(state, move);
+
             const score = -negamax(
-                applyTurn(state, move),
+                next,
                 depth - 1,
                 -INF,
                 INF,
@@ -561,20 +930,37 @@ function findBestMove(state, maxDepth, timeLimit) {
             }
         }
 
-        if (!completed) break;
+        // ใช้ผลเฉพาะระดับความลึกที่ค้นหาเสร็จสมบูรณ์
+        if (!completed) {
+            break;
+        }
 
         bestMove = currentBest;
         bestScore = currentScore;
+        completedDepth = depth;
+
+        // เจอทางชนะที่ชัดเจนแล้ว
+        if (bestScore >= MATE - 100) {
+            break;
+        }
     }
 
-    console.log("AI nodes:", searchNodes, "score:", bestScore);
+    console.log("AI Search:", {
+        nodes: searchNodes,
+        depth: completedDepth,
+        score: bestScore
+    });
 
-    return { move: bestMove, score: bestScore };
+    return {
+        move: bestMove,
+        score: bestScore,
+        depth: completedDepth
+    };
 }
 
-/* =================================
-   GAME DISPLAY
-================================= */
+/* =========================================
+   DISPLAY
+========================================= */
 
 function updateMessage(message) {
     messageElement.textContent = message;
@@ -584,7 +970,8 @@ function updateMessage(message) {
     } else if (thinking) {
         turnElement.textContent = "AI กำลังคิด";
     } else {
-        turnElement.textContent = turn === HUMAN ? "ตาคุณ" : "ตา AI";
+        turnElement.textContent =
+            turn === HUMAN ? "ตาคุณ" : "ตา AI";
     }
 }
 
@@ -595,7 +982,8 @@ function render() {
         for (let c = 0; c < SIZE; c++) {
             const cell = document.createElement("div");
 
-            cell.className = "board-cell " +
+            cell.className =
+                "board-cell " +
                 ((r + c) % 2 === 0 ? "light" : "dark");
 
             if (
@@ -606,11 +994,14 @@ function render() {
                 cell.classList.add("selected");
             }
 
-            if (legalMoves.some(m => {
-                const destination = m.moves ? m.moves[0].to : m.to;
+            if (legalMoves.some(move => {
+                const destination =
+                    move.moves ? move.moves[0].to : move.to;
 
-                return destination[0] === r &&
-                       destination[1] === c;
+                return (
+                    destination[0] === r &&
+                    destination[1] === c
+                );
             })) {
                 cell.classList.add("possible");
             }
@@ -618,17 +1009,24 @@ function render() {
             const piece = board[r][c];
 
             if (piece !== 0) {
-                const el = document.createElement("div");
+                const element =
+                    document.createElement("div");
 
-                el.className = "piece " +
+                element.className =
+                    "piece " +
                     (side(piece) === HUMAN ? "player" : "ai");
 
-                if (king(piece)) el.classList.add("king");
+                if (king(piece)) {
+                    element.classList.add("king");
+                }
 
-                cell.appendChild(el);
+                cell.appendChild(element);
             }
 
-            cell.addEventListener("click", () => clickCell(r, c));
+            cell.addEventListener("click", () => {
+                clickCell(r, c);
+            });
+
             boardElement.appendChild(cell);
         }
     }
@@ -640,21 +1038,26 @@ function render() {
     captureElement.textContent = captures;
 }
 
-/* =================================
+/* =========================================
    HUMAN TURN
-================================= */
+========================================= */
 
 function clickCell(r, c) {
-    if (gameOver || thinking || turn !== HUMAN) return;
+    if (gameOver || thinking || turn !== HUMAN) {
+        return;
+    }
 
     initAudio();
 
     const move = legalMoves.find(m => {
-        const destination = m.moves ? m.moves[0].to : m.to;
+        const destination =
+            m.moves ? m.moves[0].to : m.to;
 
-        return selected &&
+        return (
+            selected &&
             destination[0] === r &&
-            destination[1] === c;
+            destination[1] === c
+        );
     });
 
     if (selected && move) {
@@ -667,8 +1070,9 @@ function clickCell(r, c) {
 
         const allMoves = getAllMoves(board, HUMAN);
 
-        legalMoves = allMoves.filter(
-            m => m.from[0] === r && m.from[1] === c
+        legalMoves = allMoves.filter(m =>
+            m.from[0] === r &&
+            m.from[1] === c
         );
 
         updateMessage(
@@ -689,18 +1093,19 @@ function clickCell(r, c) {
 }
 
 function playHumanMove(move) {
-    const isCapture = Boolean(move.moves || move.captured);
-
     board = applyTurn(board, move);
 
     if (move.moves) {
         for (let i = 0; i < move.moves.length; i++) {
             playSound("capture");
         }
+
         captures += move.moves.length;
+
     } else if (move.captured) {
         playSound("capture");
         captures++;
+
     } else {
         playSound("move");
     }
@@ -711,14 +1116,17 @@ function playHumanMove(move) {
     endTurn(HUMAN);
 }
 
-/* =================================
+/* =========================================
    TURN CONTROL
-================================= */
+========================================= */
 
 function endTurn(player) {
-    const nextPlayer = -player;
+    if (gameOver) return;
 
-    if (!getAllMoves(board, nextPlayer).length) {
+    const nextPlayer = -player;
+    const nextMoves = getAllMoves(board, nextPlayer);
+
+    if (!nextMoves.length) {
         gameOver = true;
         thinking = false;
 
@@ -738,39 +1146,53 @@ function endTurn(player) {
 
     if (turn === AI) {
         thinking = true;
+
         updateMessage("AI กำลังวิเคราะห์...");
         render();
 
-        setTimeout(makeAIMove, 100);
+        const currentGame = gameId;
+
+        setTimeout(() => {
+            if (currentGame !== gameId || gameOver) {
+                return;
+            }
+
+            makeAIMove();
+        }, 100);
+
     } else {
         thinking = false;
+
         updateMessage("ตาของคุณแล้ว");
         render();
     }
 }
 
-/* =================================
+/* =========================================
    AI ANIMATION
-================================= */
+========================================= */
 
 function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function animateAIMove(move, animationId) {
+async function animateAIMove(move, animationId, currentGame) {
     const steps = move.moves || [move];
 
     for (let i = 0; i < steps.length; i++) {
-        if (animationId !== aiAnimationId || gameOver) return;
+        if (
+            animationId !== aiAnimationId ||
+            currentGame !== gameId ||
+            gameOver
+        ) {
+            return;
+        }
 
         const singleMove = steps[i];
-        const isCapture = Boolean(singleMove.captured);
 
-        // เดินเพียงหนึ่งจังหวะ
         board = applySingleMove(board, singleMove);
 
-        // นับและเล่นเสียงตามจังหวะจริง
-        if (isCapture) {
+        if (singleMove.captured) {
             captures++;
             playSound("capture");
         } else {
@@ -781,44 +1203,68 @@ async function animateAIMove(move, animationId) {
         legalMoves = [];
 
         updateMessage(
-            isCapture
+            singleMove.captured
                 ? `AI กำลังกินหมาก (${i + 1}/${steps.length})`
                 : "AI กำลังเดินหมาก..."
         );
 
         render();
 
-        // เว้นจังหวะก่อนเดินขั้นต่อไป
         if (i < steps.length - 1) {
             await wait(AI_STEP_DELAY);
         }
     }
 
-    if (animationId !== aiAnimationId || gameOver) return;
+    if (
+        animationId !== aiAnimationId ||
+        currentGame !== gameId ||
+        gameOver
+    ) {
+        return;
+    }
 
     thinking = false;
     endTurn(AI);
 }
 
-/* =================================
+/* =========================================
    AI TURN
-================================= */
+========================================= */
 
 async function makeAIMove() {
+    if (gameOver || turn !== AI || !thinking) {
+        return;
+    }
+
     const animationId = aiAnimationId;
+    const currentGame = gameId;
 
     try {
         const settings = {
-            easy: { depth: 2, time: 250 },
-            medium: { depth: 5, time: 1000 },
-            hard: { depth: 8, time: 2500 },
-            expert: { depth: 12, time: 5000 }
+            easy: {
+                depth: 3,
+                time: 500
+            },
+
+            medium: {
+                depth: 6,
+                time: 1400
+            },
+
+            hard: {
+                depth: 10,
+                time: 3000
+            },
+
+            expert: {
+                depth: 16,
+                time: 5000
+            }
         };
 
         const config =
-            settings[difficultySelect.value] || settings.medium;
-
-        transpositionTable.clear();
+            settings[difficultySelect.value] ||
+            settings.expert;
 
         const result = findBestMove(
             board,
@@ -826,42 +1272,60 @@ async function makeAIMove() {
             config.time
         );
 
-        if (animationId !== aiAnimationId || gameOver) return;
+        if (
+            animationId !== aiAnimationId ||
+            currentGame !== gameId ||
+            gameOver
+        ) {
+            return;
+        }
 
         if (!result || !result.move) {
+            // จบเกมตามกติกาเท่านั้น ไม่เริ่มเกมใหม่
             gameOver = true;
             thinking = false;
-            updateMessage("คุณชนะแล้ว!");
+
+            updateMessage("คุณชนะแล้ว! 🎉");
             render();
             return;
         }
 
-        console.log(
-            "AI result:",
-            "nodes =", searchNodes,
-            "score =", result.score
-        );
+        console.log("AI selected:", {
+            depth: result.depth,
+            score: result.score,
+            nodes: searchNodes
+        });
 
-        await animateAIMove(result.move, animationId);
+        await animateAIMove(
+            result.move,
+            animationId,
+            currentGame
+        );
 
     } catch (error) {
         console.error("AI error:", error);
 
-        if (animationId !== aiAnimationId) return;
+        if (
+            animationId !== aiAnimationId ||
+            currentGame !== gameId
+        ) {
+            return;
+        }
 
         thinking = false;
-        updateMessage("AI เกิดข้อผิดพลาด กรุณาเริ่มเกมใหม่");
+        updateMessage("AI เกิดข้อผิดพลาด กรุณาลองอีกครั้ง");
         render();
     }
 }
 
-/* =================================
+/* =========================================
    NEW GAME
-================================= */
+========================================= */
 
 newGameButton.addEventListener("click", () => {
     initAudio();
     createBoard();
 });
 
+// เริ่มเกมเพียงครั้งเดียวเมื่อเปิดหน้าเว็บ
 createBoard();
