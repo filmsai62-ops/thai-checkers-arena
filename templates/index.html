@@ -1,9 +1,28 @@
+
 <!DOCTYPE html>
 <html lang="th">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Thai Checkers Arena</title>
+
+    <title>Thai Checkers Arena | หมากฮอสไทยออนไลน์</title>
+
+    <meta name="description" content="สนามประลองหมากฮอสไทยออนไลน์ วางแผนและท้าทาย AI ได้แล้ววันนี้">
+
+    <!-- Social Share Preview -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Thai Checkers Arena | หมากฮอสไทยออนไลน์">
+    <meta property="og:description" content="สนามประลองหมากฮอสไทยออนไลน์ วางแผนและท้าทาย AI">
+    <meta property="og:image" content="{{ request.url_root.rstrip('/') }}{{ url_for('static', filename='images/preview.png') }}">
+    <meta property="og:url" content="{{ request.url }}">
+    <meta property="og:locale" content="th_TH">
+
+    <!-- Facebook / LINE / Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Thai Checkers Arena">
+    <meta name="twitter:description" content="เล่นหมากฮอสไทยออนไลน์ ท้าทาย AI">
+    <meta name="twitter:image" content="{{ request.url_root.rstrip('/') }}{{ url_for('static', filename='images/preview.png') }}">
+
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
