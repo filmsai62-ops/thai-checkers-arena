@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thai Checkers Arena</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-icon">♟</div>
+                <div>
+                    <h1>THAI CHECKERS</h1>
+                    <p>ARENA · STRATEGY GAME</p>
+                </div>
+            </div>
+            <div class="status-pill">
+                <span class="status-dot"></span>
+                READY TO PLAY
+            </div>
+        </header>
+
+        <main class="layout">
+            <section class="game-panel">
+                <div class="game-heading">
+                    <div>
+                        <span class="eyebrow">THAI DRAUGHTS</span>
+                        <h2>หมากฮอสไทย</h2>
+                        <p>วางแผนให้ดี แล้วเอาชนะ AI</p>
+                    </div>
+                    <div class="turn-indicator" id="turnIndicator">ตาคุณ</div>
+                </div>
+
+                <div class="board-frame">
+                    <div class="board" id="board" aria-label="กระดานหมากฮอสไทย"></div>
+                </div>
+
+                <div class="board-footer">
+                    <span id="gameMessage">เลือกตัวหมากเพื่อเริ่มเล่น</span>
+                    <span>8 × 8 BOARD</span>
+                </div>
+            </section>
+
+            <aside class="side-panel">
+                <div class="side-card">
+                    <span class="eyebrow">GAME SETUP</span>
+                    <h3>ตั้งค่าเกม</h3>
+
+                    <label for="difficulty">ระดับความยาก AI</label>
+                    <select id="difficulty">
+                        <option value="easy">Easy · ง่าย</option>
+                        <option value="medium" selected>Medium · ปานกลาง</option>
+                        <option value="hard">Hard · ยาก</option>
+                        <option value="expert">Expert · ผู้เชี่ยวชาญ</option>
+                    </select>
+
+                    <button class="primary-button" id="newGameBtn">เริ่มเกมใหม่</button>
+                </div>
+
+                <div class="side-card score-card">
+                    <span class="eyebrow">MATCH STATUS</span>
+                    <h3>สถานะการแข่งขัน</h3>
+                    <div class="score-row">
+                        <span>ผู้เล่น</span>
+                        <strong id="playerPieces">8</strong>
+                    </div>
+                    <div class="score-row">
+                        <span>AI</span>
+                        <strong id="aiPieces">8</strong>
+                    </div>
+                    <div class="score-row">
+                        <span>กินหมากแล้ว</span>
+                        <strong id="captureCount">0</strong>
+                    </div>
+                </div>
+
+                <div class="side-card tip-card">
+                    <span class="eyebrow">HOW TO PLAY</span>
+                    <h3>วิธีเล่นเบื้องต้น</h3>
+                    <p>เลือกหมากของคุณ แล้วเลือกช่องที่ต้องการเดิน</p>
+                    <p>หากมีจังหวะกินหมาก ต้องกินตามกติกา</p>
+                </div>
+            </aside>
+        </main>
+
+        <footer>
+            <span>THAI CHECKERS ARENA</span>
+            <span>Made by Film Sai</span>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+</body>
+</html>
